@@ -1,0 +1,221 @@
+{
+  "name": "inline-output",
+  "displayName": "Inline Output",
+  "description": "Shows print / console.log / println / printf output next to the line that printed it, live as you type.",
+  "version": "0.1.0",
+  "publisher": "zeb",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.93.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:python",
+    "onLanguage:javascript",
+    "onLanguage:typescript",
+    "onLanguage:ruby",
+    "onLanguage:perl",
+    "onLanguage:lua",
+    "onLanguage:java",
+    "onLanguage:kotlin",
+    "onLanguage:c",
+    "onLanguage:cpp",
+    "onLanguage:go",
+    "onLanguage:rust",
+    "onLanguage:swift"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "inlineOutput.run",
+        "title": "Run File with Inline Output",
+        "category": "Inline Output",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "inlineOutput.toggleLive",
+        "title": "Toggle Live Mode (rerun on every edit)",
+        "category": "Inline Output",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "inlineOutput.stop",
+        "title": "Stop",
+        "category": "Inline Output"
+      },
+      {
+        "command": "inlineOutput.clear",
+        "title": "Clear",
+        "category": "Inline Output"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "inlineOutput.run",
+          "when": "resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "inlineOutput.toggleLive",
+          "when": "resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "inlineOutput.run",
+        "key": "ctrl+alt+o",
+        "mac": "cmd+alt+o",
+        "when": "editorTextFocus && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
+      },
+      {
+        "command": "inlineOutput.toggleLive",
+        "key": "ctrl+alt+l",
+        "mac": "cmd+alt+l",
+        "when": "editorTextFocus && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
+      }
+    ],
+    "configuration": {
+      "title": "Inline Output",
+      "properties": {
+        "inlineOutput.live": {
+          "type": "boolean",
+          "default": false,
+          "description": "Make every file live from the moment it is opened (trusted workspaces only). When off, a file goes live after you first run it: with Inline Output's Run, or yourself in the terminal."
+        },
+        "inlineOutput.python": {
+          "type": "string",
+          "default": "python3",
+          "description": "Python interpreter."
+        },
+        "inlineOutput.node": {
+          "type": "string",
+          "default": "node",
+          "description": "Node.js for JavaScript and TypeScript (22.6+; TypeScript runs via Node's built-in type stripping)."
+        },
+        "inlineOutput.ruby": {
+          "type": "string",
+          "default": "ruby",
+          "description": "Ruby interpreter."
+        },
+        "inlineOutput.perl": {
+          "type": "string",
+          "default": "perl",
+          "description": "Perl interpreter."
+        },
+        "inlineOutput.lua": {
+          "type": "string",
+          "default": "lua",
+          "description": "Lua interpreter (5.1 to 5.4)."
+        },
+        "inlineOutput.cc": {
+          "type": "string",
+          "default": "cc",
+          "description": "C compiler (gcc or clang; needs -include support)."
+        },
+        "inlineOutput.cxx": {
+          "type": "string",
+          "default": "c++",
+          "description": "C++ compiler (g++ or clang++; needs -include support)."
+        },
+        "inlineOutput.cFlags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra C compiler arguments, e.g. [\"-Wall\", \"-lm\"]."
+        },
+        "inlineOutput.cxxFlags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra C++ compiler arguments. -std=c++17 is always passed first, so a later -std overrides it."
+        },
+        "inlineOutput.javac": {
+          "type": "string",
+          "default": "javac",
+          "description": "Java compiler (JDK 11+)."
+        },
+        "inlineOutput.java": {
+          "type": "string",
+          "default": "java",
+          "description": "Java runtime (JDK 11+)."
+        },
+        "inlineOutput.kotlinc": {
+          "type": "string",
+          "default": "kotlinc",
+          "description": "Kotlin compiler. Also needs javac and java."
+        },
+        "inlineOutput.go": {
+          "type": "string",
+          "default": "go",
+          "description": "Go toolchain (1.18+)."
+        },
+        "inlineOutput.rustc": {
+          "type": "string",
+          "default": "rustc",
+          "description": "Rust compiler."
+        },
+        "inlineOutput.swift": {
+          "type": "string",
+          "default": "swift",
+          "description": "Swift (runs the file as a script)."
+        },
+        "inlineOutput.maxLength": {
+          "type": "number",
+          "default": 120,
+          "description": "Maximum characters shown inline per line. Hover shows the full output."
+        },
+        "inlineOutput.liveDelay": {
+          "type": "number",
+          "default": 400,
+          "description": "Live mode: milliseconds to wait after the last keystroke before rerunning."
+        },
+        "inlineOutput.liveTimeout": {
+          "type": "number",
+          "default": 5000,
+          "description": "Live mode: kill a run that takes longer than this many milliseconds (guards against infinite loops while typing)."
+        },
+        "inlineOutput.color": {
+          "type": "string",
+          "default": "",
+          "description": "Text color for inline output, e.g. \"#8a8f98\". Empty uses the theme's inlay hint colors."
+        },
+        "inlineOutput.maxInlineValues": {
+          "type": "number",
+          "default": 3,
+          "minimum": 2,
+          "description": "How many values a line that prints repeatedly (a loop) shows inline. Beyond this: the first few, an ellipsis, then the last. Hover shows every one."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "smoke": "npm run compile && node test/smoke.js",
+    "vscode:prepublish": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.4.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Live mode does not auto-run code in untrusted workspaces. Manual runs still work."
+    }
+  }
+}

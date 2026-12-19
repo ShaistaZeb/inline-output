@@ -1,0 +1,9 @@
+import Foundation;
+func __ilPrint(_ items: Any..., separator: String = " ", terminator: String = "\n", line: Int = #line) {
+    let s = items.map { "\($0)" }.joined(separator: separator) + terminator;
+    Swift.print(s, terminator: "");
+    guard !s.isEmpty, let p = getenv("INLINE_OUTPUT_LOG"), let f = fopen(p, "ab") else { return };
+    fputs("IL \(line) \(s.utf8.count) -\n", f);
+    fputs(s, f);
+    fclose(f);
+};

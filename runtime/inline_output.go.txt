@@ -1,0 +1,50 @@
+package main
+
+// Inline Output helper, compiled next to a rewritten copy of the user's file
+// where fmt.Print/Println/Printf calls become __ilPrint/__ilPrintln/__ilPrintf.
+// Record format (see src/logReader.ts): "IL <line> <byte-len> -\n" + bytes
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+)
+
+var __ilLog *os.File
+
+func __ilRecord(s string) {
+	_, _, line, ok := runtime.Caller(2)
+	if !ok || s == "" {
+		return
+	}
+	if __ilLog == nil {
+		p := os.Getenv("INLINE_OUTPUT_LOG")
+		if p == "" {
+			return
+		}
+		f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err != nil {
+			return
+		}
+		__ilLog = f
+	}
+	fmt.Fprintf(__ilLog, "IL %d %d -\n%s", line, len(s), s)
+}
+
+func __ilPrint(a ...any) (int, error) {
+	s := fmt.Sprint(a...)
+	__ilRecord(s)
+	return fmt.Print(s)
+}
+
+func __ilPrintln(a ...any) (int, error) {
+	s := fmt.Sprintln(a...)
+	__ilRecord(s)
+	return fmt.Print(s)
+}
+
+func __ilPrintf(format string, a ...any) (int, error) {
+	s := fmt.Sprintf(format, a...)
+	__ilRecord(s)
+	return fmt.Print(s)
+}
