@@ -58,4 +58,10 @@ my $code = do {
     <$fh>;
 };
 $0 = $target;
-eval "package main;\n#line 1 \"$target\"\n$code\n;1" or die $@;
+# What follows __DATA__ is for the program to read, which eval does not arrange.
+if ($code =~ /^__(?:DATA|END)__\r?\n(.*)\z/ms) {
+    my $data = $1;
+    open(main::DATA, '<', \$data);
+}
+eval "package main;\n#line 1 \"$target\"\n$code\n";
+die $@ if $@;

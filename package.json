@@ -82,14 +82,14 @@
       "editor/title/run": [
         {
           "command": "inlineOutput.run",
-          "when": "resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
+          "when": "resourceScheme == file && resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
           "group": "navigation"
         }
       ],
       "editor/title": [
         {
           "command": "inlineOutput.toggleLive",
-          "when": "resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
+          "when": "resourceScheme == file && resourceLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/",
           "group": "navigation"
         }
       ]
@@ -99,13 +99,13 @@
         "command": "inlineOutput.run",
         "key": "ctrl+alt+o",
         "mac": "cmd+alt+o",
-        "when": "editorTextFocus && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
+        "when": "editorTextFocus && resourceScheme == file && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
       },
       {
         "command": "inlineOutput.toggleLive",
         "key": "ctrl+alt+l",
         "mac": "cmd+alt+l",
-        "when": "editorTextFocus && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
+        "when": "editorTextFocus && resourceScheme == file && editorLangId =~ /^(python|javascript|typescript|ruby|perl|lua|java|kotlin|c|cpp|go|rust|swift)$/"
       }
     ],
     "configuration": {
@@ -258,7 +258,7 @@
     "watch": "tsc -watch -p .",
     "smoke": "npm run compile && node test/smoke.js",
     "vscode:prepublish": "npm run compile",
-    "test": "npm run compile && node --test test/command.test.js && node test/smoke.js",
+    "test": "npm run compile && node --test test/command.test.js && node test/smoke.js && node test/edge.js",
     "package": "npx @vscode/vsce package --no-dependencies --out inline-output.vsix"
   },
   "devDependencies": {

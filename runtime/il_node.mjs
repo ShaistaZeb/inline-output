@@ -5,7 +5,7 @@
 //    that produced it.
 // Record format (see src/logReader.ts): "IL <line> <byte-len> <file>\n" + bytes
 import fs from 'node:fs';
-import { register } from 'node:module';
+import { findSourceMap, register } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -21,27 +21,32 @@ if (target && sourcePath) {
   });
 }
 
-// Matches "at fn (/path/file.js:3:9)", "at /path/file.js:3:9" and file:// URLs.
-const FRAME = /(?:\(|at )((?:file:\/\/)?[^()\s][^()]*):(\d+):\d+\)?$/;
 const NODE_MODULES = `${path.sep}node_modules${path.sep}`;
 
 function isUser(file) {
   return file === target || (base && file !== self && file.startsWith(base + path.sep) && !file.includes(NODE_MODULES));
 }
 
+/** The user's line that led here. Asked from the engine itself: a path in a printed stack can hold anything. */
 function callSite() {
-  const limit = Error.stackTraceLimit;
+  const { stackTraceLimit, prepareStackTrace } = Error;
   Error.stackTraceLimit = 50;
-  const stack = new Error().stack ?? '';
-  Error.stackTraceLimit = limit;
-  for (const frame of stack.split('\n').slice(1)) {
-    const m = FRAME.exec(frame.trim());
-    if (!m) {
+  Error.prepareStackTrace = (_, sites) => sites;
+  const sites = new Error().stack;
+  Error.stackTraceLimit = stackTraceLimit;
+  Error.prepareStackTrace = prepareStackTrace;
+  for (const site of Array.isArray(sites) ? sites : []) {
+    const name = site.getFileName();
+    if (!name || name.startsWith('node:')) {
       continue;
     }
-    const file = m[1].startsWith('file://') ? fileURLToPath(m[1]) : m[1];
+    const file = name.startsWith('file://') ? fileURLToPath(name) : name;
     if (isUser(file)) {
-      return { file, line: Number(m[2]) };
+      const line = site.getLineNumber();
+      const column = site.getColumnNumber();
+      // TypeScript that had to be rewritten has a map back to the real lines.
+      const from = findSourceMap(name)?.findOrigin(line, column) ?? {};
+      return { file, line: from.lineNumber ?? line };
     }
   }
   return undefined;

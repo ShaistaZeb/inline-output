@@ -68,7 +68,7 @@ If a language is installed somewhere unusual, there's a setting for its path too
 - It runs one file, not a whole project. Cargo, Go modules, Maven, Gradle and CMake aren't used.
 - Programs can't ask you for input.
 - Error output doesn't show beside the code. It's in the **Inline Output** panel, along with everything the program printed.
-- In Go and Swift, the words `fmt.Println(` or `print(` inside a piece of text get changed in the output too.
+- If your program starts other processes, what those print isn't shown beside the code.
 
 ## Help
 

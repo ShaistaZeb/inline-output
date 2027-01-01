@@ -31,4 +31,11 @@ if log_path
 end
 
 $0 = target
-TOPLEVEL_BINDING.eval(File.read(source_path), target, 1)
+source = File.read(source_path, encoding: 'UTF-8')
+# What follows __END__ is for the program to read, which eval does not arrange.
+if (mark = source.match(/^__END__\r?\n/))
+  data = File.open(source_path, encoding: 'UTF-8')
+  data.seek(mark.byteoffset(0)[1])
+  Object.const_set(:DATA, data)
+end
+TOPLEVEL_BINDING.eval(source, target, 1)

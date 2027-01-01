@@ -147,13 +147,18 @@ export function activate(context: vscode.ExtensionContext): void {
   }
 }
 
+/** A real file. An older version shown by Git or a cell of a notebook has the same language, but is not one. */
+function runnable(doc: vscode.TextDocument): boolean {
+  return doc.uri.scheme === 'file' && LANGUAGES.includes(doc.languageId);
+}
+
 /**
  * A file goes live once the user has run it. The `live` setting makes every
  * file live from the start, but only in trusted workspaces: auto-running code
  * from a freshly cloned repo the moment it is opened would be a footgun.
  */
 function isLive(doc: vscode.TextDocument): boolean {
-  if (doc.isUntitled || !LANGUAGES.includes(doc.languageId)) {
+  if (!runnable(doc)) {
     return false;
   }
   return (
@@ -198,7 +203,7 @@ async function followTerminal(context: vscode.ExtensionContext, doc: vscode.Text
 function findRunDocument(commandLine: string, cwd?: string): vscode.TextDocument | undefined {
   const active = vscode.window.activeTextEditor?.document;
   const candidates = [active, ...vscode.workspace.textDocuments].filter(
-    (d): d is vscode.TextDocument => !!d && !d.isUntitled && LANGUAGES.includes(d.languageId),
+    (d): d is vscode.TextDocument => !!d && runnable(d),
   );
   return candidates.find((d) => runsFile(commandLine, d.uri.fsPath, d.languageId, cwd));
 }
@@ -259,8 +264,8 @@ function activeSupportedDoc(): vscode.TextDocument | undefined {
     vscode.window.showWarningMessage(`Inline Output does not support ${doc.languageId} files.`);
     return undefined;
   }
-  if (doc.isUntitled) {
-    vscode.window.showWarningMessage('Inline Output: save the file once first.');
+  if (doc.uri.scheme !== 'file') {
+    vscode.window.showWarningMessage(doc.isUntitled ? 'Inline Output: save the file once first.' : 'Inline Output only runs files on this computer.');
     return undefined;
   }
   return doc;
@@ -476,7 +481,7 @@ function cancel(): void {
 
 function updateStatus(): void {
   const doc = vscode.window.activeTextEditor?.document;
-  if (!doc || !LANGUAGES.includes(doc.languageId)) {
+  if (!doc || !runnable(doc)) {
     status.hide();
     return;
   }
@@ -527,7 +532,7 @@ function renderAll(): void {
     const doc = editor.document;
     const options: vscode.DecorationOptions[] = [];
     const counts: vscode.DecorationOptions[] = [];
-    for (const [line, text] of results.lines(doc.uri.fsPath) ?? []) {
+    for (const [line, text] of (runnable(doc) && results.lines(doc.uri.fsPath)) || []) {
       if (line < 1 || line > doc.lineCount) {
         continue;
       }

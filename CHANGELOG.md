@@ -10,3 +10,6 @@
 - Stopping a program also stops everything it started
 - If a language isn't installed, the message says so and takes you to its setting
 - A program that prints without end is stopped at 50 MB and no longer slows the editor down
+- JavaScript in folders with brackets in their name, TypeScript with `enum`, Ruby's `DATA`, Perl's `__DATA__` and Swift files that start with `#!` now work
+- Python threads that print at the same time no longer mix up each other's words
+- An older version of a file that Git shows, or a notebook cell, is never run

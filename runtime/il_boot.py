@@ -4,9 +4,12 @@ write is also recorded against the user source line that produced it.
 Usage: python il_boot.py script.py [args...]
 Record format (see src/logReader.ts): b"IL <line> <byte-len> <file>\\n" + bytes
 """
+import atexit
 import os
 import runpy
 import sys
+import threading
+import time
 
 _LOG_PATH = os.environ.get("INLINE_OUTPUT_LOG")
 _BASE = os.path.abspath(os.environ.get("INLINE_OUTPUT_BASE", "."))
@@ -14,6 +17,28 @@ _SELF = os.path.abspath(__file__)
 _SCRIPT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else None
 _log = open(_LOG_PATH, "ab") if _LOG_PATH else None
 _is_user = {}
+_lock = threading.RLock()
+# What each thread has printed of a line that is not finished: [file, line number, text, since when].
+# print writes its words one by one. Recording each at once would let threads mix them up.
+_open = {}
+
+
+def _record(thread):
+    name, line, data, _ = _open.pop(thread)
+    _log.write(b"IL %d %d %s\n%s" % (line, len(data), name, data))
+
+
+def _finish():
+    with _lock:
+        for thread in list(_open):
+            _record(thread)
+        _log.flush()
+
+
+if _log is not None:
+    atexit.register(_finish)
+    if hasattr(os, "register_at_fork"):
+        os.register_at_fork(before=_finish)  # or both would write it
 
 
 def _user_file(name):
@@ -35,6 +60,8 @@ class _Tee:
 
     def write(self, s):
         n = self._inner.write(s)
+        if s.endswith("\n"):
+            self._inner.flush()
         if _log is not None and s:
             frame = sys._getframe(1)
             while frame is not None and not _user_file(frame.f_code.co_filename):
@@ -42,10 +69,25 @@ class _Tee:
             if frame is not None:
                 data = s.encode("utf-8", "replace")
                 name = os.path.abspath(frame.f_code.co_filename).encode("utf-8")
-                _log.write(b"IL %d %d %s\n" % (frame.f_lineno, len(data), name))
-                _log.write(data)
-                _log.flush()
+                me = threading.get_ident()
+                with _lock:
+                    part = _open.get(me)
+                    if part and part[:2] != [name, frame.f_lineno]:
+                        _record(me)
+                        part = None
+                    if part:
+                        part[2] += data
+                    else:
+                        part = _open[me] = [name, frame.f_lineno, data, time.monotonic()]
+                    if s.endswith("\n") or time.monotonic() - part[3] > 0.1:
+                        _record(me)
+                        _log.flush()
         return n
+
+    def flush(self):
+        self._inner.flush()
+        if _log is not None:
+            _finish()
 
     def __getattr__(self, name):
         return getattr(self._inner, name)

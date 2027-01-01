@@ -24,3 +24,4 @@ jobs:
       - run: npm run compile
       - run: node --test test/command.test.js
       - run: node test/smoke.js
+      - run: node test/edge.js

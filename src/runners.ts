@@ -155,7 +155,8 @@ export function buildPlan(
       return {
         baseDir: workspaceDir,
         runFile,
-        env: { INLINE_OUTPUT_SRCDIR: dir, PYTHONUNBUFFERED: '1' },
+        // Windows would otherwise refuse to print letters its old code page does not have.
+        env: { INLINE_OUTPUT_SRCDIR: dir, PYTHONIOENCODING: 'utf-8' },
         steps: [{ cmd: tools.python, args: [runtime('il_boot.py'), runFile], cwd: dir }],
       };
     }
@@ -164,7 +165,8 @@ export function buildPlan(
     case 'typescript':
       return interpreted(tools.node, [
         '--disable-warning=ExperimentalWarning',
-        ...(languageId === 'typescript' ? ['--experimental-strip-types'] : []),
+        // Most TypeScript only needs its types left out. These few things have to be rewritten.
+        ...(languageId === 'typescript' ? [NEEDS_REWRITE.test(source) ? '--experimental-transform-types' : '--experimental-strip-types'] : []),
         '--import',
         pathToFileURL(runtime('il_node.mjs')).href,
         file,
@@ -217,7 +219,7 @@ export function buildPlan(
           steps: [
             {
               cmd: tools.javac,
-              args: ['-d', classes, '-sourcepath', root, runFile, runtime('InlineOutputLauncher.java')],
+              args: ['-encoding', 'UTF-8', '-d', classes, '-sourcepath', root, runFile, runtime('InlineOutputLauncher.java')],
               cwd: dir,
             },
             { cmd: tools.java, args: ['-cp', classes, 'InlineOutputLauncher', qualify(stem)], cwd: dir },
@@ -284,6 +286,19 @@ export function buildPlan(
   }
 }
 
+const NEEDS_REWRITE = /\benum\s+\w+\s*\{|\b(namespace|module)\s+[\w.]+\s*\{|\bconstructor\s*\([^)]*\b(public|private|protected|readonly)\s/;
+
+/** Texts and comments, which are left as they are. */
+const SAID = /\/\/.*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|`[^`]*`/.source;
+
+/** Replaces the calls outside texts and comments. */
+function rewrite(src: string, call: RegExp, to: string): string {
+  return src.replace(new RegExp(`${SAID}|(?<call>${call.source})`, 'g'), (...m) => {
+    const groups = m[m.length - 1] as { call?: string };
+    return groups.call === undefined ? m[0] : groups.call.replace(call, to);
+  });
+}
+
 /** Collapses a prelude onto one line so prepending it keeps line numbers. */
 function oneLine(prelude: string): string {
   return prelude.replace(/\s*\n\s*/g, ' ').trim() + ' ';
@@ -291,14 +306,15 @@ function oneLine(prelude: string): string {
 
 /** Swaps fmt.Print* for recording helpers without moving any line. */
 export function rewriteGo(src: string): string {
-  const out = src.replace(/\bfmt\.(Println|Printf|Print)\(/g, '__il$1(');
+  const out = rewrite(src, /\bfmt\.(Println|Printf|Print)\(/, '__il$1(');
   // Keep the fmt import used even if every call was rewritten.
   return out === src ? src : `${out}\nvar _ = fmt.Sprint\n`;
 }
 
 /** Swift ranks Swift.print above a same-named shadow, so calls are renamed instead. */
 export function rewriteSwift(src: string): string {
-  return src.replace(/(?<![\w.])print\(/g, '__ilPrint(');
+  // A first line for the shell stays a comment behind the prelude.
+  return rewrite(src.replace(/^#!/, '//'), /(?<![\w.]|func )print\(/, '__ilPrint(');
 }
 
 /**

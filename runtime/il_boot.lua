@@ -46,6 +46,8 @@ end
 local fh = assert(io.open(source_path, "rb"))
 local code = fh:read("*a")
 fh:close()
+-- A first line for the shell, like #!/usr/bin/lua, is not Lua.
+code = code:gsub("^#[^\n]*", "")
 local chunk = assert((loadstring or load)(code, "@" .. target))
 
 local rest = {}

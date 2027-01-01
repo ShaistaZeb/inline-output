@@ -26,6 +26,7 @@ public final class InlineOutputLauncher {
         System.setOut(new PrintStream(new Tee(System.out), true, StandardCharsets.UTF_8));
 
         Method main = Class.forName(args[0]).getMethod("main", String[].class);
+        main.setAccessible(true); // its class need not be public
         try {
             main.invoke(null, (Object) Arrays.copyOfRange(args, 1, args.length));
         } catch (InvocationTargetException e) {
