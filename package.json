@@ -2,7 +2,7 @@
   "name": "inline-output",
   "displayName": "Inline Output",
   "description": "See what your code prints right next to the line that printed it, live as you type. Python, JavaScript, TypeScript, Java, C, C++, Swift and more.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "zeb",
   "repository": {
     "type": "git",

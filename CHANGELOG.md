@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- The publisher is now called Zeb. Nothing else has changed
+
 ## 0.2.0
 
 - First version on the Marketplace
