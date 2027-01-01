@@ -53,6 +53,65 @@ export interface Plan {
   env: Record<string, string>;
 }
 
+/** Programs that run a file of each language, or compile it first. */
+const RUN: Record<string, RegExp> = {
+  python: /^(python[\d.]*|pypy[\d.]*|py|uv|poetry|pipenv)$/,
+  javascript: /^(node|bun|deno)$/,
+  typescript: /^(node|bun|deno|tsx|ts-node|npx)$/,
+  ruby: /^ruby$/,
+  perl: /^perl$/,
+  lua: /^lua(jit)?[\d.]*$/,
+  java: /^java$/,
+  go: /^go$/,
+  swift: /^swift$/,
+};
+const COMPILE: Record<string, RegExp> = {
+  java: /^javac$/,
+  kotlin: /^kotlinc$/,
+  c: /^(cc|gcc|clang)[-\d.]*$/,
+  cpp: /^(c\+\+|g\+\+|clang\+\+)[-\d.]*$/,
+  rust: /^rustc$/,
+};
+/** With these the file is only checked, or is not the program. */
+const NOT_A_RUN = /^(-m|-c|-e|--check|--test|--eval|-S|-E|-typecheck|-dump.*)$/;
+
+/**
+ * Whether a terminal command runs this file. Only commands that do count: `git add hello.py` or `rm hello.py` must
+ * never start the program.
+ */
+export function runsFile(commandLine: string, file: string, languageId: string, cwd?: string): boolean {
+  const name = (p: string) => p.split(/[\\/]/).pop() ?? '';
+  const ext = path.extname(file);
+  const parts = commandLine.split(/&&|\|\||[;|\n]/).map((part) => {
+    const words = (part.match(/(?:"[^"]*"|'[^']*'|\\ |[^\s"'])+/g) ?? []).map((w) => w.replace(/["']/g, '').replace(/\\ /g, ' '));
+    while (words.length > 0 && /^(\w+=.*|time|env|sudo|nohup|exec|&)$/.test(words[0])) {
+      words.shift();
+    }
+    return words;
+  });
+  const moved = parts.some((w) => w[0] === 'cd' || w[0] === 'pushd');
+  const isFile = (w: string) =>
+    name(w) === name(file) && (!cwd || moved || path.resolve(cwd, w) === path.resolve(file));
+  return parts.some((words, i) => {
+    if (words.length === 0) {
+      return false;
+    }
+    const tool = name(words[0]).replace(/\.exe$/i, '').toLowerCase();
+    if (isFile(words[0])) {
+      return /[\\/]/.test(words[0]); // ./hello.py
+    }
+    const at = words.findIndex((w, n) => n > 0 && !w.startsWith('-') && path.extname(w) === ext);
+    if (at < 0 || !isFile(words[at]) || words.slice(1, at).some((w) => NOT_A_RUN.test(w))) {
+      return false;
+    }
+    if (RUN[languageId]?.test(tool)) {
+      return !['go', 'uv', 'poetry', 'pipenv', 'deno'].includes(tool) || words[1] === 'run';
+    }
+    // Compiling alone runs nothing. Something has to come after it.
+    return Boolean(COMPILE[languageId]?.test(tool)) && i < parts.length - 1;
+  });
+}
+
 /**
  * Builds the compile/run steps for one file. `source` is the editor text, run
  * from a temp copy so unsaved edits work. `workspaceDir` bounds which frames

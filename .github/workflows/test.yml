@@ -1,0 +1,26 @@
+name: Test
+on: [push, pull_request]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: runner.os == 'Linux'
+        run: sudo apt-get install -y lua5.4 && sudo ln -sf /usr/bin/lua5.4 /usr/local/bin/lua
+      - if: runner.os == 'macOS'
+        run: brew install lua kotlin
+      - run: npm ci
+      - run: npm run compile
+      - run: node --test test/command.test.js
+      - run: node test/smoke.js

@@ -1,9 +1,22 @@
 {
   "name": "inline-output",
   "displayName": "Inline Output",
-  "description": "Shows print / console.log / println / printf output next to the line that printed it, live as you type.",
-  "version": "0.1.0",
+  "description": "See what your code prints right next to the line that printed it, live as you type. Python, JavaScript, TypeScript, Java, C, C++, Swift and more.",
+  "version": "0.2.0",
   "publisher": "zeb",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ShaistaZeb/inline-output.git"
+  },
+  "homepage": "https://github.com/ShaistaZeb/inline-output#readme",
+  "bugs": {
+    "url": "https://github.com/ShaistaZeb/inline-output/issues"
+  },
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#EEF0F2",
+    "theme": "light"
+  },
   "license": "MIT",
   "engines": {
     "vscode": "^1.93.0"
@@ -11,6 +24,18 @@
   "categories": [
     "Debuggers",
     "Other"
+  ],
+  "keywords": [
+    "print",
+    "console.log",
+    "inline",
+    "output",
+    "live",
+    "debug",
+    "python",
+    "javascript",
+    "typescript",
+    "java"
   ],
   "main": "./out/extension.js",
   "activationEvents": [
@@ -190,22 +215,51 @@
         "inlineOutput.color": {
           "type": "string",
           "default": "",
-          "description": "Text color for inline output, e.g. \"#8a8f98\". Empty uses the theme's inlay hint colors."
+          "description": "Text color for inline output, e.g. \"#8a8f98\". Empty uses gold in dark themes and blue in light ones."
         },
         "inlineOutput.maxInlineValues": {
           "type": "number",
           "default": 3,
           "minimum": 2,
           "description": "How many values a line that prints repeatedly (a loop) shows inline. Beyond this: the first few, an ellipsis, then the last. Hover shows every one."
+        },
+        "inlineOutput.followTerminal": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "on",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Ask the first time.",
+            "Run the file again to show its output, and again as you edit it.",
+            "Do nothing."
+          ],
+          "default": "ask",
+          "description": "What to do when you run an open file in the terminal yourself."
         }
       }
-    }
+    },
+    "colors": [
+      {
+        "id": "inlineOutput.foreground",
+        "description": "Output shown beside the code.",
+        "defaults": {
+          "dark": "#EEC643",
+          "light": "#0D21A1",
+          "highContrast": "#EEC643",
+          "highContrastLight": "#0D21A1"
+        }
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -watch -p .",
     "smoke": "npm run compile && node test/smoke.js",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run compile",
+    "test": "npm run compile && node --test test/command.test.js && node test/smoke.js",
+    "package": "npx @vscode/vsce package --no-dependencies --out inline-output.vsix"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -215,7 +269,27 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Live mode does not auto-run code in untrusted workspaces. Manual runs still work."
-    }
+      "description": "Live mode does not run code by itself in untrusted workspaces, and a workspace cannot choose which programs are started. Manual runs still work.",
+      "restrictedConfigurations": [
+        "inlineOutput.live",
+        "inlineOutput.python",
+        "inlineOutput.node",
+        "inlineOutput.ruby",
+        "inlineOutput.perl",
+        "inlineOutput.lua",
+        "inlineOutput.cc",
+        "inlineOutput.cxx",
+        "inlineOutput.cFlags",
+        "inlineOutput.cxxFlags",
+        "inlineOutput.javac",
+        "inlineOutput.java",
+        "inlineOutput.kotlinc",
+        "inlineOutput.go",
+        "inlineOutput.rustc",
+        "inlineOutput.swift",
+        "inlineOutput.followTerminal"
+      ]
+    },
+    "virtualWorkspaces": false
   }
 }

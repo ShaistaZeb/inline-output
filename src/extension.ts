@@ -3,18 +3,27 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ChildProcess, spawn } from 'child_process';
-import { buildPlan, LANGUAGES, Plan, Step, Tools } from './runners';
+import { buildPlan, LANGUAGES, Plan, runsFile, Step, Tools } from './runners';
 import { LogReader } from './logReader';
-import { Results, summarize, Summary } from './results';
+import { LineOutput, Results, summarize, Summary } from './results';
 
 const POLL_MS = 150;
+/** A program that prints more than this is stopped, before it fills the disk. */
+const MOST_PRINTED = 50 << 20;
+/** How much of it goes to the Inline Output panel. */
+const MOST_IN_PANEL = 1 << 20;
 const HOVER_LINES = 2000;
+const NOT_STARTED = -1;
+/** Stands before every value. */
+const MARK = '❯ ';
 
 /** One compile+run. Starting a new one cancels the previous. */
 interface Session {
   cancelled: boolean;
-  timedOut: boolean;
+  /** Why it was stopped, when that was not the user's doing. */
+  why?: string;
   child?: ChildProcess;
+  workDir: string;
 }
 
 let results = new Results();
@@ -28,6 +37,8 @@ let session: Session | undefined;
 const liveOverride = new Map<string, boolean>();
 /** Documents whose last live run failed. */
 const failed = new Set<string>();
+/** The question about the terminal is on screen. */
+let asking = false;
 const debounce = new Map<string, NodeJS.Timeout>();
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -55,11 +66,11 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     // Running the file yourself (terminal, Code Runner, the Python Run button)
-    // also switches on live output for it. Needs terminal shell integration.
+    // can also switch on live output for it. Needs terminal shell integration.
     vscode.window.onDidStartTerminalShellExecution((e) => {
-      const doc = findRunDocument(e.execution.commandLine.value);
+      const doc = findRunDocument(e.execution.commandLine.value, e.execution.cwd?.fsPath);
       if (doc) {
-        startLive(context, doc, true);
+        void followTerminal(context, doc);
       }
     }),
     vscode.commands.registerCommand('inlineOutput.toggleLive', () => {
@@ -76,7 +87,10 @@ export function activate(context: vscode.ExtensionContext): void {
       }
       updateStatus();
     }),
-    vscode.commands.registerCommand('inlineOutput.stop', cancel),
+    vscode.commands.registerCommand('inlineOutput.stop', () => {
+      cancel();
+      updateStatus();
+    }),
     vscode.commands.registerCommand('inlineOutput.clear', () => {
       results.clear();
       renderAll();
@@ -114,6 +128,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.workspace.onDidCloseTextDocument((doc) => {
       liveOverride.delete(doc.uri.toString());
       failed.delete(doc.uri.toString());
+      clearTimeout(debounce.get(doc.uri.toString()));
+      debounce.delete(doc.uri.toString());
       updateStatus();
     }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
@@ -153,16 +169,38 @@ function startLive(context: vscode.ExtensionContext, doc: vscode.TextDocument, q
   execute(context, doc, quiet);
 }
 
+/**
+ * The file runs a second time for this, so it is asked once: a script that sends or deletes something
+ * should not do it twice without its owner knowing.
+ */
+async function followTerminal(context: vscode.ExtensionContext, doc: vscode.TextDocument): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('inlineOutput');
+  let choice = cfg.get('followTerminal', 'ask');
+  if (choice === 'ask' && !isLive(doc) && !asking) {
+    asking = true;
+    const answer = await vscode.window.showInformationMessage(
+      'Show the output of files you run in the terminal beside their code? Each one runs a second time for this, and again as you edit it.',
+      'Yes',
+      'No',
+    );
+    asking = false;
+    if (answer) {
+      choice = answer === 'Yes' ? 'on' : 'off';
+      await cfg.update('followTerminal', choice, vscode.ConfigurationTarget.Global);
+    }
+  }
+  if (choice === 'on' || (choice === 'ask' && isLive(doc))) {
+    startLive(context, doc, true);
+  }
+}
+
 /** Finds the open supported file a terminal command line runs, preferring the active editor. */
-function findRunDocument(commandLine: string): vscode.TextDocument | undefined {
+function findRunDocument(commandLine: string, cwd?: string): vscode.TextDocument | undefined {
   const active = vscode.window.activeTextEditor?.document;
   const candidates = [active, ...vscode.workspace.textDocuments].filter(
     (d): d is vscode.TextDocument => !!d && !d.isUntitled && LANGUAGES.includes(d.languageId),
   );
-  return candidates.find((d) => {
-    const name = path.basename(d.uri.fsPath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(^|[\\s/\\\\'"])${name}($|[\\s'"])`).test(commandLine);
-  });
+  return candidates.find((d) => runsFile(commandLine, d.uri.fsPath, d.languageId, cwd));
 }
 
 /** Shows output as soon as a live file is opened or focused, without waiting for an edit. */
@@ -173,19 +211,16 @@ function runIfLiveAndFresh(context: vscode.ExtensionContext, doc: vscode.TextDoc
 }
 
 /**
- * Styled like VS Code's own inlay hints (a soft rounded chip in theme colors)
- * so output reads as part of the editor rather than as code.
+ * Plain text in a color of its own, with no box around it. MARK, as in the icon, shows where the code ends and
+ * its output begins.
  */
 function createDecorations(): void {
   const custom = vscode.workspace.getConfiguration('inlineOutput').get<string>('color', '');
-  const color = custom || new vscode.ThemeColor('editorInlayHint.foreground');
+  const color = custom || new vscode.ThemeColor('inlineOutput.foreground');
   decoration = vscode.window.createTextEditorDecorationType({
     after: {
       color,
-      backgroundColor: custom ? undefined : new vscode.ThemeColor('editorInlayHint.background'),
-      margin: '0 0 0 1.5em',
-      // `after` has no padding/radius options; textDecoration is the usual way in.
-      textDecoration: 'none; padding: 0 0.45em; border-radius: 4px;',
+      margin: '0 0 0 2em',
     },
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
   });
@@ -193,14 +228,26 @@ function createDecorations(): void {
     after: {
       color: new vscode.ThemeColor('descriptionForeground'),
       margin: '0 0 0 0.6em',
-      textDecoration: 'none; opacity: 0.7;',
     },
     rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
   });
 }
 
 export function deactivate(): void {
+  const workDir = session?.workDir;
   cancel();
+  if (workDir) {
+    removeWorkDir(workDir);
+  }
+}
+
+/** On Windows a program that was just stopped can hold its folder a moment longer. */
+function removeWorkDir(workDir: string): void {
+  try {
+    fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    // The system clears its temp folder by itself.
+  }
 }
 
 function activeSupportedDoc(): vscode.TextDocument | undefined {
@@ -227,14 +274,13 @@ function activeSupportedDoc(): vscode.TextDocument | undefined {
  */
 async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocument, isLive: boolean): Promise<void> {
   cancel();
-  const s: Session = { cancelled: false, timedOut: false };
-  session = s;
-
   const file = doc.uri.fsPath;
   const workspaceDir = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ?? path.dirname(file);
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'inline-output-'));
   const logPath = path.join(workDir, 'output.log');
-  const cfg = vscode.workspace.getConfiguration('inlineOutput');
+  const cfg = vscode.workspace.getConfiguration('inlineOutput', doc.uri);
+  const s: Session = { cancelled: false, workDir };
+  session = s;
 
   let plan: Plan;
   try {
@@ -248,7 +294,9 @@ async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocumen
       readTools(cfg),
     );
   } catch (err) {
-    fs.rmSync(workDir, { recursive: true, force: true });
+    removeWorkDir(workDir);
+    session = undefined;
+    updateStatus();
     vscode.window.showErrorMessage(`Inline Output: ${(err as Error).message}`);
     return;
   }
@@ -277,7 +325,17 @@ async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocumen
   }
   output.clear();
   updateStatus();
-  const timer = setInterval(pump, POLL_MS);
+  let timer: NodeJS.Timeout;
+  const watch = () => {
+    const began = Date.now();
+    pump();
+    if (reader.size > MOST_PRINTED && !s.cancelled) {
+      giveUp(s, `it printed more than ${MOST_PRINTED >> 20} MB`);
+    }
+    // Most of the time is left to the editor, however much there is to read.
+    timer = setTimeout(watch, Math.max(reader.behind ? 10 : POLL_MS, (Date.now() - began) * 4));
+  };
+  timer = setTimeout(watch, POLL_MS);
 
   const steps = async (): Promise<boolean> => {
     for (const [i, step] of plan.steps.entries()) {
@@ -286,12 +344,19 @@ async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocumen
       const timeout = isLive && isRun ? cfg.get('liveTimeout', 5000) : 0;
       const code = await runStep(s, step, env, timeout);
       if (s.cancelled) {
-        output.appendLine(s.timedOut ? `[timed out after ${timeout} ms]` : '[stopped]');
+        output.appendLine(s.why ? `[stopped: ${s.why}]` : '[stopped]');
+        if (s.why && !isLive) {
+          vscode.window.showWarningMessage(`Inline Output stopped ${path.basename(file)}: ${s.why}.`);
+        }
         return false;
       }
       if (code !== 0) {
         output.appendLine(`[exited with code ${code}]`);
-        if (!isLive) {
+        if (!isLive && code === NOT_STARTED) {
+          vscode.window
+            .showErrorMessage(`Inline Output could not start ${step.cmd}. Is it installed?`, 'Set Its Path')
+            .then((choice) => choice && vscode.commands.executeCommand('workbench.action.openSettings', 'inlineOutput'));
+        } else if (!isLive) {
           const what = isRun ? `${path.basename(file)} exited with code ${code}` : 'build failed';
           vscode.window
             .showErrorMessage(`Inline Output: ${what}.`, 'Show Output')
@@ -312,9 +377,13 @@ async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocumen
           () => steps(),
         );
   } finally {
-    clearInterval(timer);
+    clearTimeout(timer!);
     pump();
-    fs.rmSync(workDir, { recursive: true, force: true });
+    while (reader.behind && s === session) {
+      await new Promise((r) => setTimeout(r, 10));
+      pump();
+    }
+    removeWorkDir(workDir);
     if (s === session) {
       session = undefined;
       // A clean run with no prints should clear old results too.
@@ -322,7 +391,7 @@ async function execute(context: vscode.ExtensionContext, doc: vscode.TextDocumen
         results = fresh;
         renderAll();
       }
-      if (ok || s.cancelled) {
+      if (ok) {
         failed.delete(doc.uri.toString());
       } else {
         failed.add(doc.uri.toString());
@@ -338,24 +407,35 @@ function runStep(s: Session, step: Step, env: NodeJS.ProcessEnv, timeoutMs: numb
       resolve(null);
       return;
     }
-    const child = spawn(step.cmd, step.args, { cwd: step.cwd, env });
+    // In a group of its own, so that stopping it also stops what it started (`go run` starts the real program).
+    const child = spawn(step.cmd, step.args, { cwd: step.cwd, env, detached: process.platform !== 'win32', windowsHide: true });
     s.child = child;
     const timer =
       timeoutMs > 0
         ? setTimeout(() => {
-            s.timedOut = true;
-            s.cancelled = true;
-            child.kill();
+            giveUp(s, `it took longer than ${timeoutMs} ms`);
           }, timeoutMs)
         : undefined;
     // No interactive input: closing stdin makes reads see EOF instead of hanging.
+    child.stdin.on('error', () => {}); // it may end before we do
     child.stdin.end();
-    child.stdout.setEncoding('utf8').on('data', (d: string) => output.append(d));
-    child.stderr.setEncoding('utf8').on('data', (d: string) => output.append(d));
+    let room = MOST_IN_PANEL;
+    const show = (d: string) => {
+      if (room <= 0) {
+        return;
+      }
+      output.append(d.slice(0, room));
+      room -= d.length;
+      if (room <= 0) {
+        output.appendLine('\n[there is more, which is not shown here]');
+      }
+    };
+    child.stdout.setEncoding('utf8').on('data', show);
+    child.stderr.setEncoding('utf8').on('data', show);
     child.on('error', (err) => {
       clearTimeout(timer);
       output.appendLine(`[could not start ${step.cmd}: ${err.message}]`);
-      resolve(-1);
+      resolve(NOT_STARTED);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -364,10 +444,32 @@ function runStep(s: Session, step: Step, env: NodeJS.ProcessEnv, timeoutMs: numb
   });
 }
 
+function giveUp(s: Session, why: string): void {
+  s.why = why;
+  s.cancelled = true;
+  stop(s.child);
+}
+
+/** Stops a program and all it started. */
+function stop(child: ChildProcess | undefined): void {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) {
+    return;
+  }
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }).on('error', () => child.kill());
+    return;
+  }
+  try {
+    process.kill(-child.pid);
+  } catch {
+    child.kill();
+  }
+}
+
 function cancel(): void {
   if (session) {
     session.cancelled = true;
-    session.child?.kill();
+    stop(session.child);
     session = undefined;
   }
 }
@@ -395,7 +497,8 @@ function updateStatus(): void {
 
 function readTools(cfg: vscode.WorkspaceConfiguration): Tools {
   return {
-    python: cfg.get('python', 'python3'),
+    // On Windows the usual installer has no python3.
+    python: cfg.get('python', 'python3').replace(/^python3$/, process.platform === 'win32' ? 'python' : 'python3'),
     node: cfg.get('node', 'node'),
     ruby: cfg.get('ruby', 'ruby'),
     perl: cfg.get('perl', 'perl'),
@@ -413,6 +516,9 @@ function readTools(cfg: vscode.WorkspaceConfiguration): Tools {
   };
 }
 
+/** What a line shows, kept until it prints again: every key press moves these, but changes none. */
+const drawn = new WeakMap<LineOutput, { look: string; label: string; hover: vscode.MarkdownString; count: number }>();
+
 function renderAll(): void {
   const cfg = vscode.workspace.getConfiguration('inlineOutput');
   const maxLength = cfg.get('maxLength', 120);
@@ -425,16 +531,18 @@ function renderAll(): void {
       if (line < 1 || line > doc.lineCount) {
         continue;
       }
-      const s = summarize(text);
       const end = doc.lineAt(line - 1).range.end;
       const range = new vscode.Range(end, end);
-      options.push({
-        range,
-        hoverMessage: hover(s),
-        renderOptions: { after: { contentText: label(s, maxLength, maxValues) } },
-      });
-      if (s.count > 1) {
-        counts.push({ range, renderOptions: { after: { contentText: `×${s.count}` } } });
+      const look = `${maxLength} ${maxValues}`;
+      let d = drawn.get(text);
+      if (d?.look !== look) {
+        const s = summarize(text);
+        d = { look, label: label(s, maxLength, maxValues), hover: hover(s), count: s.count };
+        drawn.set(text, d);
+      }
+      options.push({ range, hoverMessage: d.hover, renderOptions: { after: { contentText: d.label } } });
+      if (d.count > 1) {
+        counts.push({ range, renderOptions: { after: { contentText: `×${d.count}` } } });
       }
     }
     editor.setDecorations(decoration, options);
@@ -447,15 +555,16 @@ function renderAll(): void {
  * beyond that the first few, an ellipsis, and the last.
  */
 function label(s: Summary, maxLength: number, maxValues: number): string {
-  const show = (v: string) => (v.trim() === '' ? '(empty line)' : v.trim());
+  const show = (v: string) => MARK + (v.trim() === '' ? '(empty line)' : v.trim());
   let text: string;
   if (s.count <= maxValues && s.dropped === 0) {
-    text = s.all.map(show).join('  |  ');
+    text = s.all.map(show).join('  ');
   } else {
     const head = s.dropped === 0 ? s.all.slice(0, maxValues - 1).map(show) : [];
-    text = [...head, '…', show(s.last)].join('  |  ');
+    text = [...head, '…', show(s.last)].join('  ');
   }
-  return text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text;
+  // The editor draws several spaces as one, unless they are non-breaking.
+  return (text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text).replace(/\t/g, '  ').replace(/ /g, '\u00a0');
 }
 
 function hover(s: Summary): vscode.MarkdownString {

@@ -7,6 +7,9 @@ export interface LogRecord {
   text: string;
 }
 
+/** The most read at once, so that a program that prints without end cannot hold up the editor. */
+const MOST = 1 << 20;
+
 const HEADER = /^IL (\d+) (\d+) (.*)$/;
 
 /**
@@ -20,6 +23,14 @@ export class LogReader {
 
   constructor(private readonly logPath: string) {}
 
+  /** Bytes the program has recorded, as last seen. */
+  size = 0;
+
+  /** There was more than one read takes. */
+  get behind(): boolean {
+    return this.offset < this.size;
+  }
+
   read(): LogRecord[] {
     let fd: number;
     try {
@@ -28,26 +39,27 @@ export class LogReader {
       return [];
     }
     try {
-      const size = fs.fstatSync(fd).size;
-      if (size > this.offset) {
-        const chunk = Buffer.alloc(size - this.offset);
-        fs.readSync(fd, chunk, 0, chunk.length, this.offset);
-        this.offset = size;
-        this.pending = Buffer.concat([this.pending, chunk]);
+      this.size = fs.fstatSync(fd).size;
+      if (this.behind) {
+        const chunk = Buffer.allocUnsafe(Math.min(this.size - this.offset, MOST));
+        const got = fs.readSync(fd, chunk, 0, chunk.length, this.offset);
+        this.offset += got;
+        this.pending = Buffer.concat([this.pending, chunk.subarray(0, got)]);
       }
     } finally {
       fs.closeSync(fd);
     }
 
     const records: LogRecord[] = [];
+    let at = 0;
     for (;;) {
-      const nl = this.pending.indexOf(0x0a);
+      const nl = this.pending.indexOf(0x0a, at);
       if (nl < 0) {
         break;
       }
-      const m = HEADER.exec(this.pending.toString('utf8', 0, nl));
+      const m = HEADER.exec(this.pending.toString('utf8', at, nl));
       if (!m) {
-        this.pending = this.pending.subarray(nl + 1);
+        at = nl + 1;
         continue;
       }
       const end = nl + 1 + Number(m[2]);
@@ -55,8 +67,9 @@ export class LogReader {
         break;
       }
       records.push({ file: m[3], line: Number(m[1]), text: this.pending.toString('utf8', nl + 1, end) });
-      this.pending = this.pending.subarray(end);
+      at = end;
     }
+    this.pending = this.pending.subarray(at);
     return records;
   }
 }

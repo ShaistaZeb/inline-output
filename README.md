@@ -1,62 +1,79 @@
 # Inline Output
 
-Shows what each print statement printed, right next to the line that printed it.
+See what your code prints, right next to the line that printed it. Change the code and the output changes with it.
 
-```python
-for i in range(3):
-    print("square", i * i)      square 4  ×3
-```
+![Running a Python file, changing a number and watching the output change](docs/live.gif)
 
-Hover a result to see every line it printed (last 50).
+## How to use it
 
-| Language | Captured | How |
+Open a file and press the play button at the top right, or `Cmd+Alt+O` (`Ctrl+Alt+O` on Windows and Linux). Each print shows its output at the end of the line, after a `❯`.
+
+From then on the file runs again whenever you stop typing. You don't have to save. If the code is only half typed and doesn't run, the last good output stays where it is.
+
+A line inside a loop shows its first two values and the last one, with a count. Hover over it to see them all.
+
+Click **Live** in the bottom bar to turn this off for a file. `Cmd+Alt+L` does the same.
+
+## Before you use it on real scripts
+
+Your code really runs, every time. That's fine for most things, but if a script sends emails or deletes files, it will do that again after each edit. Turn **Live** off for those.
+
+Nothing runs until you run it yourself. If you run a file in the terminal, you're asked once if you want its output in the editor as well. That means a second run, so say no if you'd rather not. You can change your answer later under `inlineOutput.followTerminal`.
+
+If a program runs away, it's stopped: after 5 seconds in live mode, and always once it has printed more than 50 MB.
+
+## Languages
+
+You need the language itself installed. These 13 work:
+
+| Language | What shows up | Needs |
 |---|---|---|
-| Python | anything written to `sys.stdout` (`print`, `sys.stdout.write`) | bootstrap wraps `sys.stdout`, walks the stack to the first frame inside your workspace |
-| JavaScript / TypeScript | anything written to `process.stdout` (`console.log`, `console.info`, ...) | `--import` preload wraps `process.stdout.write` and reads the call site from the stack; a module load hook serves the unsaved editor text. TypeScript uses Node's built-in type stripping (Node 22.6+) |
-| Ruby | anything written to `$stdout` (`puts`, `print`, `p`) | bootstrap prepends a `write` hook and uses `caller_locations` |
-| Perl | `print`, `printf`, `say` to STDOUT | bootstrap ties STDOUT and uses `caller`; the code runs under a `#line` directive |
-| Lua | `print`, `io.write` | bootstrap wraps both and reads `debug.getinfo` |
-| Java | anything written to `System.out` | launcher wraps `System.out`, uses `StackWalker` to find the caller |
-| Kotlin | `println`, `print` (anything on `System.out`) | compiled with `kotlinc`, run through the same launcher as Java |
-| C | `printf`, `puts` | header injected with `-include` redirects them to recording wrappers |
-| C++ | `std::cout <<`, `printf`, `puts` | same header; `cout` becomes a per-statement proxy |
-| Go | `fmt.Print`, `fmt.Println`, `fmt.Printf` | temp copy with calls swapped for helpers that read `runtime.Caller` |
-| Rust | `print!`, `println!` | temp copy with shadowing macros that record `line!()` |
-| Swift | `print` | temp copy with calls renamed to a helper that takes `#line` |
-
-Tested on macOS: Python, JavaScript, TypeScript, Ruby, Perl, Java, C, C++ and Swift. Lua, Kotlin, Go and Rust are written but not yet run against a real toolchain.
-
-Your source files are never modified. Rewrites happen in a temp dir and the line numbers stay the same.
-
-## Use
-
-- **Run:** the play icon in the editor title bar, `Cmd+Alt+O` / `Ctrl+Alt+O`, or `Inline Output: Run File with Inline Output`. Running the file yourself in a terminal (`python3 hello.py`, Code Runner, the Python extension's Run button) counts too, if terminal shell integration is on.
-- **Live after the first run:** once you've run a file, it reruns about 400 ms after you stop typing, unsaved edits included. Output moves with your edits until the rerun replaces it, and failed half-typed code keeps the last good output. Click **Live** in the status bar or press `Cmd+Alt+L` to switch it off or on. Set `inlineOutput.live: true` to make files live from the moment you open them (trusted workspaces only).
-- **Stop / Clear:** `Inline Output: Stop`, `Inline Output: Clear`.
-
-Program output and errors go to the **Inline Output** panel, which only opens when you ask (the Show Output button on a failure).
+| Python | `print`, `sys.stdout.write` | Python 3 |
+| JavaScript | `console.log`, `process.stdout.write` | Node 22.6 or newer |
+| TypeScript | the same as JavaScript | Node 22.6 or newer |
+| Ruby | `puts`, `print`, `p` | |
+| Perl | `print`, `printf`, `say` | |
+| Lua | `print`, `io.write` | |
+| Java | `System.out` | JDK 11 or newer |
+| Kotlin | `println`, `print` | `kotlinc` and a JDK, on Mac or Linux |
+| C | `printf`, `puts` | gcc or clang |
+| C++ | `std::cout`, `printf`, `puts` | gcc or clang, C++17 |
+| Go | `fmt.Print`, `fmt.Println`, `fmt.Printf` | Go 1.18 or newer |
+| Rust | `print!`, `println!` | `rustc` |
+| Swift | `print` | |
 
 ## Settings
 
-`inlineOutput.python`, `node`, `ruby`, `perl`, `lua`, `javac`, `java`, `kotlinc`, `cc`, `cxx`, `go`, `rustc`, `swift` set the tool paths. `color` overrides the output color (the default follows your theme's inlay hint colors). `cFlags` / `cxxFlags` add extra compiler arguments. `maxLength` sets how many characters show inline.
+| Setting | What it does |
+|---|---|
+| `inlineOutput.live` | Run files as soon as you open them, if you trust the folder. Off unless you turn it on |
+| `inlineOutput.followTerminal` | Ask, always or never show output for files you run in the terminal |
+| `inlineOutput.liveDelay` | How long to wait after you stop typing |
+| `inlineOutput.liveTimeout` | When to stop a live run that takes too long |
+| `inlineOutput.maxInlineValues` | How many values of a loop to show |
+| `inlineOutput.maxLength` | How much text to show on a line |
+| `inlineOutput.color` | The color of the output |
 
-## Limitations (v0.1)
+If a language is installed somewhere unusual, there's a setting for its path too, like `inlineOutput.python`.
 
-- Runs a single file: no Cargo, Go modules, Maven or Gradle, CMake or multi-file C builds. Java does compile other classes it finds under the source root.
-- Programs get no stdin; reads hit EOF straight away.
-- C/C++ needs gcc or clang (MSVC has no `-include`). C++ needs C++17 or later. `fprintf(stdout, ...)`, `putchar` and `std::cerr` are not captured.
-- Go: only `package main`. Aliased `fmt` imports are not rewritten.
-- Go and Swift rewrite calls by text, so a literal `fmt.Println(` or `print(` inside a string gets renamed too.
-- Rust: a `#![...]` inner attribute that spans several lines breaks the prelude insertion.
+## Good to know
 
-## Develop
+- This extension never goes online, and nothing about your code leaves your computer. What your own program does is up to your program.
+- It runs a copy of your file from a temp folder and clears that afterwards. Your own files are never changed.
+- In a folder you haven't marked as trusted, nothing runs by itself, and the folder can't choose which programs get started.
+- It does nothing in the background while you aren't running a file.
 
-```sh
-npm install
-npm run smoke        # runs test/fixtures through every installed toolchain
-```
+## What it can't do yet
 
-Press F5 in VS Code to start an Extension Development Host with `samples/` open.
+- It runs one file, not a whole project. Cargo, Go modules, Maven, Gradle and CMake aren't used.
+- Programs can't ask you for input.
+- Error output doesn't show beside the code. It's in the **Inline Output** panel, along with everything the program printed.
+- In Go and Swift, the words `fmt.Println(` or `print(` inside a piece of text get changed in the output too.
 
-If the C++ smoke test can't find `<iostream>` on macOS (a broken Command Line Tools install), run:
-`SMOKE_CXXFLAGS="-isystem $(xcrun --show-sdk-path)/usr/include/c++/v1" npm run smoke`
+## Help
+
+Found a bug or missing a language? [Tell me on GitHub](https://github.com/ShaistaZeb/inline-output/issues). The [code is there too](https://github.com/ShaistaZeb/inline-output), and [the changelog](CHANGELOG.md) says what's new.
+
+To work on it yourself, run `npm install`, then press F5 in VS Code. `npm test` tries every language you have.
+
+MIT License.

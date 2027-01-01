@@ -23,7 +23,8 @@ export class Results {
       const prev = lines.get(r.line) ?? { text: '', dropped: 0 };
       let text = prev.text + r.text;
       let dropped = prev.dropped;
-      if (text.length > MAX_CHARS_PER_LINE) {
+      // Cutting is slow, so it happens once in a while and not for every print.
+      if (text.length > 2 * MAX_CHARS_PER_LINE) {
         // Trim whole printed lines so iteration numbers in the hover stay right.
         const cut = text.indexOf('\n', text.length - MAX_CHARS_PER_LINE);
         if (cut >= 0) {
