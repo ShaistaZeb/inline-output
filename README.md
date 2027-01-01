@@ -6,7 +6,7 @@ See what your code prints, right next to the line that printed it. Change the co
 
 ## How to use it
 
-Open a file and press the play button at the top right, or `Cmd+Alt+O` (`Ctrl+Alt+O` on Windows and Linux). Each print shows its output at the end of the line, after a `❯`.
+[Install it from the Marketplace](https://marketplace.visualstudio.com/items?itemName=zeb.inline-output). Then open a file and press the play button at the top right, or `Cmd+Alt+O` (`Ctrl+Alt+O` on Windows and Linux). Each print shows its output at the end of the line, after a `❯`.
 
 From then on the file runs again whenever you stop typing. You don't have to save. If the code is only half typed and doesn't run, the last good output stays where it is.
 
